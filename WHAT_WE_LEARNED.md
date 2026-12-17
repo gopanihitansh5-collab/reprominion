@@ -173,10 +173,42 @@ and surface a single-line "turn is slow because call X is in flight" status in
 
 ---
 
-## Placeholder: parallel probe findings
+## Probe findings — independent audit of 0.1.27 (filed as issues)
 
-_A parallel probe agent is auditing OpenMinion 0.1.27 for additional
-reproducible defects (issue-reproducer gap). Its findings, with exact issue
-numbers / PR pointers, will be appended here before submission. Do not edit
-the sections above when merging — add a new "## Probe findings (merge)" section
-below._
+A parallel probe agent exercised neglected surfaces of `openminion==0.1.27` offline (fresh
+`OPENMINION_HOME`, `echo` provider, Python 3.14.9). Five defects reproduced; the top three are filed
+with the maintainers:
+
+| # | Finding | Issue | Severity |
+|---|---|---|---|
+| 1 | `status tokens`, `status context-trace`, `debug timeline` reject session ids that `sessions show` / `status runs` find (runtime store vs `state/brain/sessions.db`; only hidden internal conversation ids work) | [#1242](https://github.com/openminion/openminion/issues/1242) | medium-high |
+| 2 | `plugins install --root <custom>` succeeds and enables the plugin, then `plugins list` exits 2 (`Enabled plugin was not found`); config is broken until manual edit / rollback | [#1243](https://github.com/openminion/openminion/issues/1243) | medium |
+| 3 | `sessions expire <id> --at not-a-date` exits 0, closes the session and persists `expires_at: "not-a-date"` (no ISO-8601 validation) | [#1244](https://github.com/openminion/openminion/issues/1244) | medium |
+| 4 | `setup --json` is advertised in `--help` but rejected outside `--list-providers` (plain-text failure, exit 2) | not filed | low-medium |
+| 5 | `run --image <missing>` reports `internal error: FileNotFoundError` instead of a bounded validation error (unlike `--file`, which is a clean exit 2) | not filed | low |
+
+Repro scripts (`probes/01..05_*.py`, standalone, echo provider, each exit 0) and captured logs live in
+our probe workspace alongside the full `FINDINGS.md` / `TOP3.md`. Each filed issue carries exact
+steps / observed / expected and a dedupe note against existing issues (#1197, #1011, #780 …).
+
+### What worked well (worth preserving)
+
+- **Offline echo path is genuinely usable for development:** `config init --provider echo`, `run`,
+  `Agent`, `sessions list/show/timeline`, transcript export and status commands all produced coherent
+  results with no network or API key. Daemon fallback clearly reported `runtime_fallback_reason` and
+  continued in-process.
+- **Identity CLI is coherent and well-guarded:** `identity upsert/list/show/render/validate --json`,
+  `inspect --json`, YAML export/validate with lockfile drift detection, and delete protection for
+  YAML/bundle-managed profiles all behaved as described.
+- **Plugin lifecycle under the default root is clean:** `plugins preview` reports dependencies /
+  permissions / provenance / checksums without loading code; `install` digest verification, `health`,
+  `rollback` and `uninstall` were consistent (finding #2 is specifically the custom-`--root` edge).
+- **Task/scheduler surface is strong:** `schedule create/show/pause/resume/run` and
+  `tasks list/show/update/delete-history` worked offline; `tasks update` enforces
+  `schedule_revision` conflicts, invalid cron/timezones and too-small intervals are rejected cleanly,
+  and `delete-history` requires explicit confirmation.
+- **Session delete cascades correctly:** `sessions delete --yes` removed the session row plus
+  messages, events, `session_contexts`, metadata, room participants, turn leases, retention holds
+  and run facts with no leftovers.
+- **Other clean surfaces:** `config diff` self-comparison, empty-graph diagnostics, `doctor --json`
+  (with config), `sessions timeline --json` and `status runs` are useful and deterministic.
